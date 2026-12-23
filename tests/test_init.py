@@ -4,15 +4,12 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_CLIENT_ID, CONF_REGION, CONF_TOKEN, Platform
 from homeassistant.util import dt as dt_util
 
+from .ha_test_helpers import MockConfigEntry, async_fire_time_changed
 from custom_components.smartthinq_sensors import AUTH_RETRY, MAX_AUTH_RETRY
 from custom_components.smartthinq_sensors.const import (
     CONF_LANGUAGE,
