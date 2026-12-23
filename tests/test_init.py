@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_CLIENT_ID, CONF_REGION, CONF_TOKEN, Platform
 from homeassistant.util import dt as dt_util
 
-from custom_components.smartthinq_sensors import AUTH_RETRY
+from custom_components.smartthinq_sensors import AUTH_RETRY, MAX_AUTH_RETRY
 from custom_components.smartthinq_sensors.const import (
     CONF_LANGUAGE,
     CONF_SCAN_INTERVAL,
@@ -135,3 +135,37 @@ async def test_unload_cancels_setup_retry(hass, entry):
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=10))
         await hass.async_block_till_done(wait_background_tasks=True)
         create.assert_awaited_once()
+
+
+async def test_no_devices_closes_client_without_platform_forwarding(hass, entry):
+    """A valid empty account is terminal, but must not leak a client session."""
+    client = AsyncMock()
+    client.has_devices = False
+    with (
+        patch(
+            "custom_components.smartthinq_sensors.LGEAuthentication.create_client_from_token",
+            AsyncMock(return_value=client),
+        ),
+        patch.object(hass.config_entries, "async_forward_entry_setups") as forward,
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_ERROR
+        client.close.assert_awaited_once()
+        forward.assert_not_called()
+
+
+async def test_exhausted_auth_retries_request_reauthentication(hass, entry):
+    """The recovery fix must preserve terminal credential failure behavior."""
+    hass.data[DOMAIN] = {AUTH_RETRY: MAX_AUTH_RETRY}
+    with (
+        patch(
+            "custom_components.smartthinq_sensors.LGEAuthentication.create_client_from_token",
+            AsyncMock(side_effect=InvalidCredentialError("expired credential")),
+        ),
+        patch.object(hass.config_entries, "async_forward_entry_setups") as forward,
+        patch.object(entry, "async_start_reauth") as reauth,
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_ERROR
+        reauth.assert_called_once()
+        forward.assert_not_called()
